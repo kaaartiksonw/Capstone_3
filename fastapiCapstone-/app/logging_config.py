@@ -6,6 +6,14 @@ import structlog
 
 
 _configured = False
+_SENSITIVE_FIELDS = {"password", "token", "api_key", "authorization", "secret"}
+
+
+def redact_sensitive_fields(logger, method_name, event_dict):
+    for key in list(event_dict):
+        if key.lower() in _SENSITIVE_FIELDS:
+            event_dict[key] = "***"
+    return event_dict
 
 
 def configure_logging() -> None:
@@ -37,6 +45,7 @@ def configure_logging() -> None:
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             safe_exception_processor,
+            redact_sensitive_fields,
             structlog.processors.JSONRenderer(),
         ],
         context_class=dict,

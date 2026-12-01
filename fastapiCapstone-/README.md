@@ -54,6 +54,10 @@ python -m examples.sqlite_crud_demo
 
 Device types are `router`, `switch`, or `server`; IP addresses must be IPv4. Status defaults to `online` when omitted during registration.
 
+## Logging redaction
+
+Structlog redacts exact top-level field names `password`, `token`, `api_key`, `authorization`, and `secret` case-insensitively, replacing their values with `***`. This is a last-resort safety net, not a substitute for safe logging: developers must not log request bodies, personal data, credentials, or nested sensitive structures.
+
 ## Tests
 
 Run the service tests from the project root:

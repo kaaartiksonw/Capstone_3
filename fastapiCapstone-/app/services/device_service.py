@@ -1,4 +1,4 @@
-import logging
+import structlog
 
 from app.events import create_offline_alert
 from app.models import (
@@ -12,7 +12,7 @@ from app.models import (
 from app.repositories.contracts import DeviceRepository
 
 
-logger = logging.getLogger("netpulse.devices")
+logger = structlog.get_logger("netpulse.devices")
 
 
 class DeviceAlreadyExistsError(Exception):
@@ -39,7 +39,7 @@ class DeviceService:
 			status=device.status,
 		)
 		created = self._repository.add_device(response)
-		logger.info("device_registered device_id=%r", created.device_id)
+		logger.info("device_registered", device_id=created.device_id)
 		return created
 
 	def list(self) -> list[DeviceResponse]:
@@ -64,7 +64,7 @@ class DeviceService:
 	def get_device(self, device_id: str) -> DeviceResponse:
 		device = self._repository.get_device(device_id)
 		if device is None:
-			logger.warning("unknown_device_requested device_id=%r", device_id)
+			logger.warning("device_not_found", device_id=device_id)
 			raise DeviceNotFoundError(f"Device '{device_id}' was not found")
 		return device
 

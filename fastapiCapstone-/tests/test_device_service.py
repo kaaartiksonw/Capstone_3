@@ -1,8 +1,10 @@
+import json
 import logging
 
 import pytest
 
 from app.db.database import get_session
+from app.logging_config import configure_logging
 from app.models import DeviceCreate
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import (
@@ -14,6 +16,7 @@ from app.services.device_service import (
 
 @pytest.fixture
 def service_and_repository(sqlite_session):
+    configure_logging()
     repository = SQLAlchemyDeviceRepository(sqlite_session)
     return DeviceService(repository), repository, sqlite_session
 
@@ -47,7 +50,11 @@ def test_registration_logs_safe_device_event(service_and_repository, caplog) -> 
         service.register(make_device())
 
     session.commit()
-    assert "device_registered device_id='router-01'" in caplog.messages
+    event = json.loads(caplog.records[-1].getMessage())
+    assert event["event"] == "device_registered"
+    assert event["level"] == "info"
+    assert event["device_id"] == "router-01"
+    assert event["timestamp"]
 
 
 def test_unknown_device_logs_warning(service_and_repository, caplog) -> None:
@@ -57,7 +64,11 @@ def test_unknown_device_logs_warning(service_and_repository, caplog) -> None:
         with pytest.raises(DeviceNotFoundError):
             service.get("missing-device")
 
-    assert "unknown_device_requested device_id='missing-device'" in caplog.messages
+    event = json.loads(caplog.records[-1].getMessage())
+    assert event["event"] == "device_not_found"
+    assert event["level"] == "warning"
+    assert event["device_id"] == "missing-device"
+    assert event["timestamp"]
 
 
 def test_empty_device_summary(service_and_repository) -> None:

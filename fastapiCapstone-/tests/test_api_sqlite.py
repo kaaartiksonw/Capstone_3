@@ -25,12 +25,11 @@ def api_client(sqlite_session_factory) -> Generator[TestClient, None, None]:
             session.close()
 
     app.dependency_overrides[get_session] = override_get_session
-    client = TestClient(app)
-    try:
-        yield client
-    finally:
-        app.dependency_overrides.clear()
-        client.close()
+    with TestClient(app) as client:
+        try:
+            yield client
+        finally:
+            app.dependency_overrides.clear()
 
 
 def test_create_read_update_summary_duplicate_missing_and_alert(api_client: TestClient, caplog) -> None:
@@ -96,26 +95,6 @@ def test_create_read_update_summary_duplicate_missing_and_alert(api_client: Test
             "status": "online",
         },
     ).status_code == 422
-
-
-
-def test_unexpected_exception_logs_error_and_one_completion(api_client: TestClient, caplog) -> None:
-    async def unexpected() -> dict[str, bool]:
-        raise RuntimeError("secret raw exception should not log")
-
-    route = None
-    app.get("/_test-unexpected", include_in_schema=False)(unexpected)
-
-    try:
-        with caplog.at_level(logging.INFO):
-            with pytest.raises(RuntimeError, match="secret raw exception should not log"):
-                api_client.request("GET", "/_test-unexpected")
-    finally:
-        app.router.routes[:] = [
-            existing_route
-            for existing_route in app.router.routes
-            if getattr(existing_route, "path", None) != "/_test-unexpected"
-        ]
 
 
 

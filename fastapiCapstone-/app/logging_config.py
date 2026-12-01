@@ -11,7 +11,7 @@ _SENSITIVE_FIELDS = {"password", "token", "api_key", "authorization", "secret"}
 
 def redact_sensitive_fields(logger, method_name, event_dict):
     for key in list(event_dict):
-        if key.lower() in _SENSITIVE_FIELDS:
+        if isinstance(key, str) and key.lower() in _SENSITIVE_FIELDS:
             event_dict[key] = "***"
     return event_dict
 

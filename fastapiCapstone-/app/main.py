@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import re
 import time
 from uuid import uuid4
 
@@ -26,17 +27,26 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Device API", lifespan=lifespan)
 logger = structlog.get_logger("netpulse.requests")
+_VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+def _get_request_id(request: Request) -> str:
+	supplied = request.headers.get("X-Request-ID")
+	if supplied and _VALID_REQUEST_ID.fullmatch(supplied):
+		return supplied
+	return uuid4().hex
 
 
 @app.middleware("http")
 async def request_logging_middleware(request: Request, call_next):
-	request_id = uuid4().hex
+	request_id = _get_request_id(request)
 	structlog.contextvars.bind_contextvars(request_id=request_id)
 	started = time.perf_counter()
 	status_code = 500
 	try:
 		response = await call_next(request)
 		status_code = response.status_code
+		response.headers["X-Request-ID"] = request_id
 		return response
 	except Exception as exc:
 		logger.exception(

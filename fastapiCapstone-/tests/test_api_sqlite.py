@@ -1,11 +1,13 @@
 from collections.abc import Generator
-
+import io
+import json
 import logging
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db.database import get_session
+from app.logging_config import configure_logging
 from app.main import app
 
 
@@ -115,6 +117,83 @@ def test_unexpected_exception_logs_error_and_one_completion(api_client: TestClie
             if getattr(existing_route, "path", None) != "/_test-unexpected"
         ]
 
+
+
+def test_request_id_generated_supplied_and_invalid(api_client: TestClient) -> None:
+    generated = api_client.get("/health")
+    assert generated.status_code == 200
+    generated_id = generated.headers["X-Request-ID"]
+    assert len(generated_id) == 32
+
+    supplied = api_client.get("/health", headers={"X-Request-ID": "client-request-123"})
+    assert supplied.status_code == 200
+    assert supplied.headers["X-Request-ID"] == "client-request-123"
+
+    invalid = api_client.get("/health", headers={"X-Request-ID": "bad id with spaces"})
+    assert invalid.status_code == 200
+    invalid_id = invalid.headers["X-Request-ID"]
+    assert invalid_id != "bad id with spaces"
+    assert len(invalid_id) == 32
+
+
+def test_supplied_request_id_is_rendered_in_json(api_client: TestClient) -> None:
+    configure_logging()
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    root_logger = logging.getLogger()
+    root_logger.addHandler(handler)
+
+    try:
+        response = api_client.get(
+            "/health",
+            headers={"X-Request-ID": "client-request-123"},
+        )
+    finally:
+        root_logger.removeHandler(handler)
+
+    assert response.status_code == 200
+    events = []
+    for line in stream.getvalue().splitlines():
+        if line.strip().startswith("{"):
+            events.append(json.loads(line))
+
+    completion = next(
+        event for event in events
+        if event.get("event") == "request_completed"
+    )
+    assert completion["request_id"] == "client-request-123"
+    assert completion["level"] == "info"
+    assert completion["timestamp"]
+
+
+def test_register_transition_creates_exactly_one_persisted_alert(api_client: TestClient) -> None:
+    created = api_client.post(
+        "/devices",
+        json={
+            "device_id": "RTR-TEST",
+            "name": "Test router",
+            "device_type": "router",
+            "ip_address": "192.168.100.10",
+            "status": "online",
+        },
+    )
+    assert created.status_code == 201
+
+    updated = api_client.patch(
+        "/devices/RTR-TEST/status",
+        json={"status": "offline"},
+    )
+    assert updated.status_code == 200
+
+    repeated = api_client.patch(
+        "/devices/RTR-TEST/status",
+        json={"status": "offline"},
+    )
+    assert repeated.status_code == 200
+
+    alerts = api_client.get("/alerts").json()
+    assert len(alerts) == 1
+    assert alerts[0]["device_id"] == "RTR-TEST"
 
 
 def test_probe_does_not_change_persisted_device_or_alert(api_client: TestClient) -> None:

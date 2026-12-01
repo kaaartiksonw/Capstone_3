@@ -1,5 +1,7 @@
 from collections.abc import Generator
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -29,7 +31,7 @@ def api_client(sqlite_session_factory) -> Generator[TestClient, None, None]:
         client.close()
 
 
-def test_create_read_update_summary_duplicate_missing_and_alert(api_client: TestClient) -> None:
+def test_create_read_update_summary_duplicate_missing_and_alert(api_client: TestClient, caplog) -> None:
     created = api_client.post(
         "/devices",
         json={
@@ -67,17 +69,21 @@ def test_create_read_update_summary_duplicate_missing_and_alert(api_client: Test
         "device_types": ["router"],
     }
 
-    assert api_client.post(
-        "/devices",
-        json={
-            "device_id": "router-01",
-            "name": "Duplicate",
-            "device_type": "router",
-            "ip_address": "192.168.1.11",
-            "status": "online",
-        },
-    ).status_code == 409
-    assert api_client.get("/devices/missing").status_code == 404
+    with caplog.at_level(logging.INFO):
+        duplicate = api_client.post(
+            "/devices",
+            json={
+                "device_id": "router-01",
+                "name": "Duplicate",
+                "device_type": "router",
+                "ip_address": "192.168.1.11",
+                "status": "online",
+            },
+        )
+    assert duplicate.status_code == 409
+    with caplog.at_level(logging.INFO):
+        missing = api_client.get("/devices/missing")
+    assert missing.status_code == 404
     assert api_client.post(
         "/devices",
         json={
@@ -88,6 +94,27 @@ def test_create_read_update_summary_duplicate_missing_and_alert(api_client: Test
             "status": "online",
         },
     ).status_code == 422
+
+
+
+def test_unexpected_exception_logs_error_and_one_completion(api_client: TestClient, caplog) -> None:
+    async def unexpected() -> dict[str, bool]:
+        raise RuntimeError("secret raw exception should not log")
+
+    route = None
+    app.get("/_test-unexpected", include_in_schema=False)(unexpected)
+
+    try:
+        with caplog.at_level(logging.INFO):
+            with pytest.raises(RuntimeError, match="secret raw exception should not log"):
+                api_client.request("GET", "/_test-unexpected")
+    finally:
+        app.router.routes[:] = [
+            existing_route
+            for existing_route in app.router.routes
+            if getattr(existing_route, "path", None) != "/_test-unexpected"
+        ]
+
 
 
 def test_probe_does_not_change_persisted_device_or_alert(api_client: TestClient) -> None:

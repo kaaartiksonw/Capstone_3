@@ -1,5 +1,9 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import time
+from uuid import uuid4
+
+import structlog
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -21,12 +25,48 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Device API", lifespan=lifespan)
+logger = structlog.get_logger("netpulse.requests")
+
+
+@app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+	request_id = uuid4().hex
+	structlog.contextvars.bind_contextvars(request_id=request_id)
+	started = time.perf_counter()
+	status_code = 500
+	try:
+		response = await call_next(request)
+		status_code = response.status_code
+		return response
+	except Exception as exc:
+		logger.exception(
+			"unexpected_exception",
+			exception_type=type(exc).__name__,
+		)
+		raise
+	finally:
+		route = request.scope.get("route")
+		path_template = getattr(route, "path", None) or request.url.path
+		duration_ms = round((time.perf_counter() - started) * 1000, 3)
+		logger.info(
+			"request_completed",
+			method=request.method,
+			path_template=path_template,
+			status_code=status_code,
+			duration_ms=duration_ms,
+		)
+		structlog.contextvars.clear_contextvars()
 
 
 @app.exception_handler(DeviceAlreadyExistsError)
 async def device_already_exists_handler(
 	request: Request, error: DeviceAlreadyExistsError
 ) -> JSONResponse:
+	logger.warning(
+		"domain_error",
+		error_type="DeviceAlreadyExistsError",
+		device_id=error.device_id,
+	)
 	return JSONResponse(status_code=409, content={"detail": str(error)})
 
 
@@ -34,6 +74,11 @@ async def device_already_exists_handler(
 async def device_not_found_handler(
 	request: Request, error: DeviceNotFoundError
 ) -> JSONResponse:
+	logger.warning(
+		"domain_error",
+		error_type="DeviceNotFoundError",
+		device_id=error.device_id,
+	)
 	return JSONResponse(status_code=404, content={"detail": str(error)})
 
 

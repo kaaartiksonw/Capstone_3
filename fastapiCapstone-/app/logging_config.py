@@ -1,4 +1,6 @@
 import logging
+import sys
+import traceback
 
 import structlog
 
@@ -17,11 +19,24 @@ def configure_logging() -> None:
     for logger_name in ("netpulse", "netpulse.devices"):
         logging.getLogger(logger_name).setLevel(logging.INFO)
 
+    def safe_exception_processor(logger, method_name, event_dict):
+        exc_info = event_dict.pop("exc_info", None)
+        if exc_info:
+            if exc_info is True:
+                exc_info = sys.exc_info()
+            if exc_info and exc_info[2] is not None:
+                frames = traceback.extract_tb(exc_info[2])
+                event_dict["stack_trace"] = "\n".join(
+                    f"{frame.filename}:{frame.lineno}:{frame.name}" for frame in frames
+                )
+        return event_dict
+
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
+            safe_exception_processor,
             structlog.processors.JSONRenderer(),
         ],
         context_class=dict,

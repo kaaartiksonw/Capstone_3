@@ -61,18 +61,18 @@ def test_registration_logs_safe_device_events(service_and_repository, caplog) ->
         assert event["timestamp"]
 
 
-def test_unknown_device_logs_warning(service_and_repository, caplog) -> None:
+def test_unknown_device_does_not_log_duplicate_service_warning(service_and_repository, caplog) -> None:
     service, _, _ = service_and_repository
 
     with caplog.at_level(logging.WARNING, logger="netpulse.devices"):
         with pytest.raises(DeviceNotFoundError):
             service.get("missing-device")
 
-    event = json.loads(caplog.records[-1].getMessage())
-    assert event["event"] == "device_not_found"
-    assert event["level"] == "warning"
-    assert event["device_id"] == "missing-device"
-    assert event["timestamp"]
+    assert not [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if "device_not_found" in record.getMessage()
+    ]
 
 
 def test_empty_device_summary(service_and_repository) -> None:

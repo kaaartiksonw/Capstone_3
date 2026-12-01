@@ -6,6 +6,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import Base
+from app.db import models as _models  # Register ORM tables with Base before create_all.
 
 
 @pytest.fixture

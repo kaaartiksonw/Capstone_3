@@ -169,3 +169,24 @@ def test_get_session_rolls_back_on_exception(monkeypatch, sqlite_session_factory
     verification_session = sqlite_session_factory()
     assert SQLAlchemyDeviceRepository(verification_session).get_device("router-01") is None
     verification_session.close()
+
+
+def test_status_and_alert_roll_back_atomically(sqlite_session_factory) -> None:
+    setup_session = sqlite_session_factory()
+    setup_service = DeviceService(SQLAlchemyDeviceRepository(setup_session))
+    setup_service.register(make_device())
+    setup_session.commit()
+
+    request_session = sqlite_session_factory()
+    request_service = DeviceService(SQLAlchemyDeviceRepository(request_session))
+    request_service.update_status("router-01", "offline")
+    request_session.rollback()
+
+    verification_session = sqlite_session_factory()
+    verification_service = DeviceService(SQLAlchemyDeviceRepository(verification_session))
+    assert verification_service.get_device("router-01").status == "online"
+    assert SQLAlchemyDeviceRepository(verification_session).list_alerts() == []
+
+    setup_session.close()
+    request_session.close()
+    verification_session.close()

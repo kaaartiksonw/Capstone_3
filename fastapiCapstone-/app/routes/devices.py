@@ -1,3 +1,4 @@
+import structlog
 from fastapi import APIRouter, Depends, status
 
 from app.dependencies import get_device_service
@@ -7,6 +8,7 @@ from app.services.probe import simulate_device_probe
 
 
 router = APIRouter(prefix="/devices", tags=["devices"])
+logger = structlog.get_logger("netpulse.devices")
 
 
 @router.post(
@@ -19,6 +21,7 @@ def register_device(
 	device: DeviceCreate,
 	service: DeviceService = Depends(get_device_service, scope="function"),
 ) -> DeviceResponse:
+	logger.info("device_registration_requested", device_id=device.device_id)
 	return service.register(device)
 
 

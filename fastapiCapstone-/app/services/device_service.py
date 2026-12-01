@@ -84,6 +84,8 @@ class DeviceService:
 		if updated_device is None:
 			raise DeviceNotFoundError(f"Device '{device_id}' was not found")
 
+		logger.info("device_status_changed", device_id=device_id, status=status)
+
 		if device.status == "online" and status == "offline":
 			create_offline_alert(self._repository, device_id)
 

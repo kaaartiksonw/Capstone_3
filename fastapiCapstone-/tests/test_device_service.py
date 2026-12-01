@@ -6,6 +6,7 @@ import pytest
 from app.db.database import get_session
 from app.logging_config import configure_logging
 from app.models import DeviceCreate
+from app.routes.devices import register_device
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import (
     DeviceAlreadyExistsError,
@@ -43,18 +44,21 @@ def test_registration(service_and_repository) -> None:
     assert service.list() == [device]
 
 
-def test_registration_logs_safe_device_event(service_and_repository, caplog) -> None:
+def test_registration_logs_safe_device_events(service_and_repository, caplog) -> None:
     service, _, session = service_and_repository
 
     with caplog.at_level(logging.INFO, logger="netpulse.devices"):
-        service.register(make_device())
+        register_device(make_device(), service)
 
     session.commit()
-    event = json.loads(caplog.records[-1].getMessage())
-    assert event["event"] == "device_registered"
-    assert event["level"] == "info"
-    assert event["device_id"] == "router-01"
-    assert event["timestamp"]
+    events = [json.loads(record.getMessage()) for record in caplog.records]
+    names = [event["event"] for event in events]
+    assert names.count("device_registration_requested") == 1
+    assert names.count("device_registered") == 1
+    for event in events:
+        assert event["device_id"] == "router-01"
+        assert event["level"] == "info"
+        assert event["timestamp"]
 
 
 def test_unknown_device_logs_warning(service_and_repository, caplog) -> None:
@@ -145,13 +149,19 @@ def test_initial_offline_registration_does_not_create_alert(service_and_reposito
     assert repository.list_alerts() == []
 
 
-def test_online_to_offline_creates_one_alert(service_and_repository) -> None:
+def test_online_to_offline_creates_one_alert(service_and_repository, caplog) -> None:
     service, repository, session = service_and_repository
     service.register(make_device())
     session.commit()
 
-    updated_device = service.update_status("router-01", "offline")
+    with caplog.at_level(logging.INFO, logger="netpulse.devices"):
+        updated_device = service.update_status("router-01", "offline")
     session.commit()
+
+    events = [json.loads(record.getMessage()) for record in caplog.records]
+    names = [event["event"] for event in events]
+    assert names.count("device_status_changed") == 1
+    assert names.count("offline_alert_created") == 1
 
     alerts = repository.list_alerts()
     assert updated_device.status == "offline"

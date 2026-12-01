@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 
 from app.db.database import get_session
@@ -36,6 +38,26 @@ def test_registration(service_and_repository) -> None:
     assert device.status == "online"
     assert service.get("router-01") == device
     assert service.list() == [device]
+
+
+def test_registration_logs_safe_device_event(service_and_repository, caplog) -> None:
+    service, _, session = service_and_repository
+
+    with caplog.at_level(logging.INFO, logger="netpulse.devices"):
+        service.register(make_device())
+
+    session.commit()
+    assert "device_registered device_id='router-01'" in caplog.messages
+
+
+def test_unknown_device_logs_warning(service_and_repository, caplog) -> None:
+    service, _, _ = service_and_repository
+
+    with caplog.at_level(logging.WARNING, logger="netpulse.devices"):
+        with pytest.raises(DeviceNotFoundError):
+            service.get("missing-device")
+
+    assert "unknown_device_requested device_id='missing-device'" in caplog.messages
 
 
 def test_empty_device_summary(service_and_repository) -> None:

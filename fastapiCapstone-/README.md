@@ -1,8 +1,8 @@
 # Device API
 
-A small modular FastAPI service for registering and managing network devices. Routes handle HTTP requests, the service layer applies device rules, the repository keeps data in memory, and the events module creates alerts when a device goes offline.
+A small modular FastAPI service for registering and managing network devices. Routes handle HTTP requests, the service layer applies device rules, the repository persists data through SQLAlchemy, and the events module creates alerts when a device goes offline.
 
-Device and alert data is stored only in process memory and shared across requests while the application is running. Restarting the server clears all registered devices and alerts; no database or persistent storage is used.
+Device and alert data is persisted in `netpulse.db` in the project root. Restarting Uvicorn keeps registered devices and alerts.
 
 ## Setup
 
@@ -24,10 +24,22 @@ uvicorn app.main:app --reload
 
 Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for the interactive Swagger UI. The generated OpenAPI document is at [http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json).
 
+## ASGI and synchronous database work
+
+Uvicorn is the ASGI server and FastAPI is the ASGI application. ASGI supports async endpoints, so the simulated probe can await its asynchronous timing behavior without blocking on an HTTP request. The older synchronous WSGI interface is the traditional model used by applications such as Flask or Django deployments that are configured for WSGI; it does not provide ASGI's native async endpoint path.
+
+This small lab uses synchronous SQLAlchemy through SQLite. In an async route, synchronous database calls can briefly block the event loop. Prefer a `def` route when the handler performs a SQLAlchemy lookup; for an async route such as the simulated probe, this lab's trade-off is that the initial `service.get_device(...)` lookup is synchronous and kept small, while only the simulated probe delay uses `await`.
+
 Run the standalone asynchronous probe timing demo from the project root (no database or API server required):
 
 ```bash
 python -m examples.async_probe_demo
+```
+
+Run the standalone SQLite CRUD demo, which uses a temporary database and deletes only its sample device:
+
+```bash
+python -m examples.sqlite_crud_demo
 ```
 
 ## Endpoints

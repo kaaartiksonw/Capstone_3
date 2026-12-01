@@ -1,7 +1,8 @@
 import pytest
 
+from app.db.database import get_session
 from app.models import DeviceCreate
-from app.repositories.device_repository import InMemoryDeviceRepository
+from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import (
     DeviceAlreadyExistsError,
     DeviceNotFoundError,
@@ -10,9 +11,9 @@ from app.services.device_service import (
 
 
 @pytest.fixture
-def service_and_repository() -> tuple[DeviceService, InMemoryDeviceRepository]:
-    repository = InMemoryDeviceRepository()
-    return DeviceService(repository), repository
+def service_and_repository(sqlite_session):
+    repository = SQLAlchemyDeviceRepository(sqlite_session)
+    return DeviceService(repository), repository, sqlite_session
 
 
 def make_device(device_id: str = "router-01", status: str = "online") -> DeviceCreate:
@@ -26,9 +27,10 @@ def make_device(device_id: str = "router-01", status: str = "online") -> DeviceC
 
 
 def test_registration(service_and_repository) -> None:
-    service, _ = service_and_repository
+    service, _, session = service_and_repository
 
     device = service.register(make_device())
+    session.commit()
 
     assert device.device_id == "router-01"
     assert device.status == "online"
@@ -37,7 +39,7 @@ def test_registration(service_and_repository) -> None:
 
 
 def test_empty_device_summary(service_and_repository) -> None:
-    service, _ = service_and_repository
+    service, _, _ = service_and_repository
 
     summary = service.get_device_summary()
 
@@ -48,7 +50,7 @@ def test_empty_device_summary(service_and_repository) -> None:
 
 
 def test_device_summary_counts_statuses_and_sorts_unique_device_types(service_and_repository) -> None:
-    service, _ = service_and_repository
+    service, _, session = service_and_repository
     service.register(make_device("router-01", "online"))
     service.register(
         DeviceCreate(
@@ -68,6 +70,7 @@ def test_device_summary_counts_statuses_and_sorts_unique_device_types(service_an
             status="offline",
         )
     )
+    session.commit()
 
     summary = service.get_device_summary()
 
@@ -78,40 +81,44 @@ def test_device_summary_counts_statuses_and_sorts_unique_device_types(service_an
 
 
 def test_duplicate_registration_raises_device_already_exists(service_and_repository) -> None:
-    service, _ = service_and_repository
+    service, _, session = service_and_repository
     service.register(make_device())
+    session.commit()
 
     with pytest.raises(DeviceAlreadyExistsError):
         service.register(make_device())
 
 
 def test_get_missing_device_raises_device_not_found(service_and_repository) -> None:
-    service, _ = service_and_repository
+    service, _, _ = service_and_repository
 
     with pytest.raises(DeviceNotFoundError):
         service.get("missing-device")
 
 
 def test_updating_missing_device_raises_device_not_found(service_and_repository) -> None:
-    service, _ = service_and_repository
+    service, _, _ = service_and_repository
 
     with pytest.raises(DeviceNotFoundError):
         service.update_status("missing-device", "offline")
 
 
 def test_initial_offline_registration_does_not_create_alert(service_and_repository) -> None:
-    service, repository = service_and_repository
+    service, repository, session = service_and_repository
 
     service.register(make_device(status="offline"))
+    session.commit()
 
     assert repository.list_alerts() == []
 
 
 def test_online_to_offline_creates_one_alert(service_and_repository) -> None:
-    service, repository = service_and_repository
+    service, repository, session = service_and_repository
     service.register(make_device())
+    session.commit()
 
     updated_device = service.update_status("router-01", "offline")
+    session.commit()
 
     alerts = repository.list_alerts()
     assert updated_device.status == "offline"
@@ -122,10 +129,43 @@ def test_online_to_offline_creates_one_alert(service_and_repository) -> None:
 
 
 def test_repeated_offline_update_does_not_create_another_alert(service_and_repository) -> None:
-    service, repository = service_and_repository
+    service, repository, session = service_and_repository
     service.register(make_device())
+    session.commit()
     service.update_status("router-01", "offline")
+    session.commit()
 
     service.update_status("router-01", "offline")
+    session.commit()
 
     assert len(repository.list_alerts()) == 1
+
+
+def test_persistence_across_separate_sessions(sqlite_session_factory) -> None:
+    first_session = sqlite_session_factory()
+    first_service = DeviceService(SQLAlchemyDeviceRepository(first_session))
+    first_service.register(make_device())
+    first_session.commit()
+    first_session.close()
+
+    second_session = sqlite_session_factory()
+    second_service = DeviceService(SQLAlchemyDeviceRepository(second_session))
+
+    assert second_service.get("router-01").status == "online"
+    second_session.close()
+
+
+def test_get_session_rolls_back_on_exception(monkeypatch, sqlite_session_factory) -> None:
+    monkeypatch.setattr("app.db.database.SessionLocal", sqlite_session_factory)
+
+    dependency = get_session()
+    session = next(dependency)
+    repository = SQLAlchemyDeviceRepository(session)
+    repository.add_device(make_device())
+
+    with pytest.raises(RuntimeError, match="request failed"):
+        dependency.throw(RuntimeError("request failed"))
+
+    verification_session = sqlite_session_factory()
+    assert SQLAlchemyDeviceRepository(verification_session).get_device("router-01") is None
+    verification_session.close()

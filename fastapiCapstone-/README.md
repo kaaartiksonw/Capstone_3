@@ -4,6 +4,8 @@ A small modular FastAPI service for registering and managing network devices. Ro
 
 Device and alert data is persisted in `netpulse.db` in the project root. Restarting Uvicorn keeps registered devices and alerts.
 
+On startup, the service adds the 15 sample devices from the seed dataset if their device IDs are not already present. Sample device IDs match their names; existing device records are left unchanged.
+
 ## Setup
 
 From the project root, create and activate a virtual environment, then install the dependencies:
@@ -51,7 +53,7 @@ python -m examples.sqlite_crud_demo
 ## Endpoints
 
 - `POST /devices` registers a device and returns `201`.
-- `GET /devices` lists registered devices.
+- `GET /devices` lists registered devices as a JSON array. Optional `search` matches device ID, name, or IP address (case-insensitive); `status` accepts `online` or `offline`; `device_type` accepts `router`, `switch`, or `server`. Filters can be combined, and optional `limit` (minimum 1) and `offset` (minimum 0) paginate the deterministically device-ID-sorted results. With no matches, the response is an empty array.
 - `GET /devices/summary` returns device totals, status counts, and sorted unique device types.
 - `GET /devices/{device_id}` retrieves a device.
 - `PATCH /devices/{device_id}/status` updates a device to `online` or `offline`.
@@ -59,6 +61,12 @@ python -m examples.sqlite_crud_demo
 - `GET /health` returns `{"status":"ok"}`.
 
 Device types are `router`, `switch`, or `server`; IP addresses must be IPv4. Status defaults to `online` when omitted during registration.
+
+`POST /devices` requires `device_id`, a non-blank `name`, `device_type`, and `ip_address`. A duplicate `device_id` returns `409`; invalid or missing request fields return `422`.
+
+Examples: `GET /devices?search=core`, `GET /devices?status=offline`, `GET /devices?device_type=router`, and `GET /devices?search=router&status=online&device_type=router&limit=10&offset=0`.
+
+At startup, the service idempotently adds the 15 sample devices defined in `app/db/seed.py`. Each sample's device ID matches its device name; existing records with those IDs are preserved.
 
 ## Structured logging
 

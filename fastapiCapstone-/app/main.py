@@ -7,10 +7,12 @@ from uuid import uuid4
 import structlog
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.db import models as _models
-from app.db.database import Base, engine
+from app.db.database import Base, SessionLocal, engine
+from app.db.seed import seed_devices
 from app.logging_config import configure_logging
 from app.routes.alerts import router as alerts_router
 from app.routes.devices import router as devices_router
@@ -22,10 +24,19 @@ from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFound
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 	configure_logging()
 	Base.metadata.create_all(bind=engine)
+	with SessionLocal.begin() as session:
+		seed_devices(session)
 	yield
 
 
 app = FastAPI(title="Device API", lifespan=lifespan)
+app.add_middleware(
+	CORSMiddleware,
+	allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+	allow_methods=["GET", "POST", "PATCH"],
+	allow_headers=["Content-Type", "X-Request-ID"],
+	expose_headers=["X-Request-ID"],
+)
 logger = structlog.get_logger("netpulse.requests")
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 

@@ -1,6 +1,12 @@
 from copy import deepcopy
 
-from app.models import AlertResponse, DeviceResponse, DeviceStatus, StatusUpdate
+from app.models import (
+	AlertResponse,
+	DeviceResponse,
+	DeviceStatus,
+	DeviceType,
+	StatusUpdate,
+)
 
 
 class InMemoryDeviceRepository:
@@ -13,8 +19,32 @@ class InMemoryDeviceRepository:
 		self._devices[stored_device.device_id] = stored_device
 		return deepcopy(stored_device)
 
-	def list_devices(self) -> list[DeviceResponse]:
-		return deepcopy(list(self._devices.values()))
+	def list_devices(
+		self,
+		search: str | None = None,
+		status: DeviceStatus | None = None,
+		device_type: DeviceType | None = None,
+		limit: int | None = None,
+		offset: int = 0,
+	) -> list[DeviceResponse]:
+		devices = sorted(self._devices.values(), key=lambda device: device.device_id)
+		if search and search.strip():
+			term = search.strip().casefold()
+			devices = [
+				device for device in devices
+				if term in device.device_id.casefold()
+				or term in device.name.casefold()
+				or term in str(device.ip_address).casefold()
+			]
+		if status is not None:
+			devices = [device for device in devices if device.status == status]
+		if device_type is not None:
+			devices = [device for device in devices if device.device_type == device_type]
+		if limit is not None:
+			devices = devices[offset : offset + limit]
+		elif offset:
+			devices = devices[offset:]
+		return deepcopy(devices)
 
 	def get_device(self, device_id: str) -> DeviceResponse | None:
 		device = self._devices.get(device_id)
